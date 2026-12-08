@@ -215,7 +215,7 @@ This does the following:
 | Option | |
 | --- | --- |
 | `--include name...` | Build only these tables and scripts, and what they use. |
-| `--rebuild-all` | Rebuild everything, even what is up to date. |
+| `--force-rebuild` | Rebuild selected tables and scripts, even if up to date. |
 | `--prune` | Drop what was removed from the repository. Without it, the objects are only listed. |
 | `--grant user...` | Give read access to these database users. |
 | `--stdout` | Show the log in the terminal. It is always written to `build.log`. |
@@ -225,7 +225,7 @@ This does the following:
 datakiln build dataset --include study_derived.labs
 
 # Everything again, and remove what is gone from the repository
-datakiln build dataset --rebuild-all --prune
+datakiln build dataset --force-rebuild --prune
 ```
 
 A build stops with an error if what is in the repository needs an object that

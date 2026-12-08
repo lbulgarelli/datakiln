@@ -22,8 +22,8 @@ def add_arguments(parser):
                         "what they need.")
     parser.add_argument("--grant", metavar="grant", type=str, nargs='+',
                         help="Grant read permissions to specified users.")
-    parser.add_argument("--rebuild-all", action="store_true",
-                        help="Rebuild all tables and scripts, even if "
+    parser.add_argument("--force-rebuild", action="store_true",
+                        help="Rebuild selected tables and scripts, even if "
                              "up to date.")
     parser.add_argument("--prune", action="store_true",
                         help="Drop the objects removed from the repo.")
@@ -66,11 +66,11 @@ def run(args):
         if include is not None and table not in include:
             continue
 
-        # Skip the tables that did not change, unless all are rebuilt. A table
-        # is also rebuilt if a table it references is, since that drops its
-        # foreign keys
+        # Skip unchanged tables unless rebuilding was requested. A table is
+        # also rebuilt if a table it references is, since that drops its
+        # foreign keys.
         if (
-            not args.rebuild_all
+            not args.force_rebuild
             and not table.needs_update(session)
             and database.graph.dependencies(table).isdisjoint(updated)
         ):
@@ -99,7 +99,7 @@ def run(args):
     # Run views
     session.close()
     database.execute_derive(
-        session, force=args.rebuild_all, include=include)
+        session, force=args.force_rebuild, include=include)
 
     # Objects whose metadata or script was removed
     database.prune(session, drop=args.prune)
