@@ -13,6 +13,7 @@ from itertools import chain
 from pathlib import Path
 from textwrap import dedent
 
+from dvc.exceptions import DvcException
 from pandas._libs.parsers import STR_NA_VALUES  # pylint: disable=no-name-in-module # noqa: E501
 from sqlalchemy import ForeignKey
 from sqlalchemy import MetaData as SQLAlchemyMetadata
@@ -817,37 +818,74 @@ class TableMeta(TableBase):
         session.merge(artifact)
 
     def pull(self):
-        """Fetch the data file, if it is not in the folder of the data files.
-        It is pulled from the default DVC remote, if there is one. Otherwise,
-        a file that DVC imported from a URL (``dvc import-url``) is downloaded
-        from there.
+        """Prepare data matching the recorded DVC revision before staging.
+
+        Matching workspace data can be used without a cache or remote.
+        Missing or stale data is restored through DVC, which protects
+        uncached local changes from being overwritten.
 
         :return: None
         """
         repo = self.artifact["repo"]
         path = Path(repo.root_dir) / self.artifact["name"]
 
-        # Nothing to fetch: the file is there, or the folder is not DVC
-        if isinstance(repo, LocalRepo) or path.exists():
+        # Plain local files have no DVC revision to restore.
+        if isinstance(repo, LocalRepo):
             return
 
-        # With a default remote, the file has to come from it
-        if repo.config.get("core", {}).get("remote"):
-            repo.pull(targets=[str(path)])
-            logger.info("Table '%s'.'%s': Pulled file '%s'.",
-                        self.schema, self.name, self.artifact["name"])
+        # Use the workspace data if it matches the tracked revision.
+        output = repo.find_outs_by_path(str(path))[0]
+        if not output.workspace_status():
             return
 
-        # Otherwise, it was imported: download it if it has not changed
-        dvc_file = path.with_name(path.name + ".dvc")
+        # If the cache doesn't contain the current revision
+        if output.changed_cache():
+            # Pull from the default remote when one is configured.
+            if repo.config.get("core", {}).get("remote"):
+                repo.pull(targets=[str(path)])
+            # Otherwise, download from the original import URL.
+            else:
+                self._download_import()
+        # Otherwise, restore the current revision from the cache.
+        else:
+            repo.checkout(targets=[str(path)])
+
+        logger.info("Table '%s'.'%s': Restored file '%s'.",
+                    self.schema, self.name, self.artifact["name"])
+
+    def _download_import(self):
+        """Download an unchanged URL import when no remote is configured."""
+        # Locate the artifact and its DVC tracking file.
+        repo = self.artifact["repo"]
+        path = Path(repo.root_dir) / self.artifact["name"]
+        dvc_file = path.with_suffix(path.suffix + ".dvc")
+
+        # Use this download route only for files tracked with dvc import-url.
         stage = repo.stage.load_one(str(dvc_file))
+        if not stage.is_import:
+            raise DvcException(
+                "Expected object is missing; no default remote "
+                "or URL import is available"
+            )
+
+        # Unlike pull or checkout, updating an import can overwrite uncached
+        # workspace files. Refuse to download over an existing file.
+        if path.exists():
+            raise DvcException(
+                "Workspace differs from its DVC revision; "
+                "move it aside before downloading the import"
+            )
+
+        # An import URL exposes a single revision. Download it only if its
+        # checksum matches the recorded revision.
         if stage.deps[0].changed_checksum():
             raise ValueError(
                 f"The file at the URL of '{self.artifact['name']}' changed "
-                "since it was imported.")
+                "since it was imported."
+            )
+
+        # Download the matching revision into the workspace and DVC cache.
         repo.update(targets=[str(dvc_file)])
-        logger.info("Table '%s'.'%s': Downloaded file '%s'.",
-                    self.schema, self.name, self.artifact["name"])
 
     def record(self, session):
         """Record of the table in the metadata, if it was built.

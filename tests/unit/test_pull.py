@@ -6,7 +6,6 @@ imported from
 import pytest
 from dvc.exceptions import DvcException
 from dvc.repo import Repo
-from dvc.stage.exceptions import StageFileDoesNotExistError
 
 from datakiln.metadata.table import TableMeta
 
@@ -28,8 +27,8 @@ def add_remote(repo, url, default=True):
 
 
 def remove_data(tmp_path, repo_dir):
-    """Remove the data file and the cache of a repository."""
-    (repo_dir / "data.csv").unlink()
+    """Move the data file and cache aside to simulate missing local data."""
+    (repo_dir / "data.csv").rename(tmp_path / 'saved-data.csv')
     for cached in (repo_dir / ".dvc" / "cache").rglob("*"):
         if cached.is_file():
             cached.rename(tmp_path / f"cache-{cached.name}")
@@ -55,9 +54,10 @@ def fixture_imported(tmp_path, repo_dir):
 
 
 def test_pull_present(imported, repo_dir):
-    """A file that is there is left as it is"""
+    """Test a stale URL import is rejected without overwriting local data."""
     (repo_dir / "data.csv").write_text("local")
-    imported.pull()
+    with pytest.raises(DvcException, match='Workspace differs'):
+        imported.pull()
     assert (repo_dir / "data.csv").read_text() == "local"
 
 
@@ -120,5 +120,5 @@ def test_pull_nowhere(repo_dir):
     """Without a remote or an import, there is nowhere to get it from"""
     repo = Repo.init(str(repo_dir), no_scm=True)
 
-    with pytest.raises(StageFileDoesNotExistError):
+    with pytest.raises(DvcException, match='data.csv'):
         make_table(repo).pull()
