@@ -64,6 +64,7 @@ class Object(Base):
     name_: Mapped[str] = mapped_column(primary_key=True)
     kind_: Mapped[str] = mapped_column()
     checksum_: Mapped[str] = mapped_column()
+    repository_: Mapped[str | None] = mapped_column()
 
     __mapper_args__ = {"polymorphic_on": "kind_", "with_polymorphic": "*"}
 
@@ -800,13 +801,20 @@ class TableMeta(TableBase):
             # Find all files in specified bucket/folder and join them to table
             self.location.find(session, table=self)
 
-    def create_metadata(self, session):
+    def create_metadata(self, session, repository: str):
         """
         :param session: Database Session.
         :type session: datakiln.metadata.database.Session
+
+        :param repository: Name of the dataset repository building the table.
+        :type repository: str
         """
         # Table metadata
-        meta = Metadata(name_=self.full_name, checksum_=self.checksum)
+        meta = Metadata(
+            name_=self.full_name,
+            checksum_=self.checksum,
+            repository_=repository
+        )
         session.merge(meta)
 
         # Artifact metadata

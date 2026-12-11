@@ -92,7 +92,7 @@ def run(args):
         table.load(session)
         table.enforce_fks(session)
         table.create_indexes(session)
-        table.create_metadata(session)
+        table.create_metadata(session, database.repository)
         database.forget_dependents(session, [table])
         session.commit()
 

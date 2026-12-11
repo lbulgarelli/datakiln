@@ -10,7 +10,16 @@ from urllib.parse import parse_qsl
 
 import sqlglot
 import sqlparse
-from sqlalchemy import URL, Engine, create_engine, event, inspect, select, text
+from sqlalchemy import (
+    URL,
+    Engine,
+    create_engine,
+    event,
+    inspect,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm.session import Session as SQLAlchemySession
 from sqlalchemy.schema import CreateSchema
@@ -55,6 +64,11 @@ class DatabaseMeta:
         if (path := self.directory / ".dataignore").exists():
             with path.open("r", encoding="utf-8") as file:
                 self.ignore = file.read().splitlines()
+
+    @property
+    def repository(self) -> str:
+        """Name of the dataset folder that owns this build's objects."""
+        return self.directory.resolve().name
 
     def _files(self, directory, pattern):
         """Retrieve files in a subdirectory, skipping the ignored ones.
@@ -208,16 +222,21 @@ class DatabaseMeta:
             session.execute(sql, **kwargs)
 
     def load_stale(self, session):
-        """Load what was built before and is no longer in the repo, because
-        its metadata or script was removed or ignored.
+        """Load removed objects owned by this repo or without a known owner.
 
         :param session: Database Session.
         :type session: datakiln.metadata.database.Session
 
         :raises ValueError: If what is in the repo requires any of them.
         """
+        # Keep unowned legacy objects eligible for pruning, but exclude
+        # objects owned by another repository.
         self.stale = []
-        for built in session.execute(select(Object)).scalars():
+        statement = select(Object).where(or_(
+            Object.repository_ == self.repository,
+            Object.repository_.is_(None)
+        ))
+        for built in session.execute(statement).scalars():
             if built.name_ not in self.graph.nodes:
                 # The pipeline commits, which would expire it
                 session.expunge(built)
@@ -290,6 +309,7 @@ class DatabaseMeta:
                 session.merge(Script(
                     name_=name,
                     checksum_=script.checksum,
+                    repository_=self.repository,
                     drop_=script.drop
                 ))
                 self.forget_dependents(session, [script])
