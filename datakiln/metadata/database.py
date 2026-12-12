@@ -121,6 +121,21 @@ class DatabaseMeta:
         return DIALECT_MAP.get(dialect, dialect)
 
     @cached_property
+    def dependencies(self) -> list['DatabaseMeta']:
+        """Declared repositories, with nested dependencies listed first."""
+        dependencies = []
+        for path in sorted((self.directory / "dependencies").glob("*")):
+            if not path.is_dir():
+                continue
+
+            # Follow only each repository's dependencies directory, leaving
+            # repositories under extract or other folders out of the build.
+            dependency = DatabaseMeta(path, self.name)
+            dependencies.extend(dependency.dependencies)
+            dependencies.append(dependency)
+        return dependencies
+
+    @cached_property
     def external(self):
         """Retrieve the tables and scripts of the repos in the dependencies
         folder, which those repos build. They have no data files here.
@@ -129,12 +144,16 @@ class DatabaseMeta:
         :rtype: list
         """
         external = []
-        dependencies = self.directory / "dependencies"
-        for path in sorted(dependencies.glob("**/metadata/*.json")):
-            external.append(TableMeta.from_json(path, external=True))
-        for path in sorted(dependencies.glob("**/derive/**/*.sql")):
-            external.append(ScriptMeta.from_sql(
-                path, self.directory, self.dialect, external=True))
+        for dependency in self.dependencies:
+            # Read only the dependency's own definitions. Its declared
+            # dependencies are already included in the repository list.
+            metadata = dependency.directory / "metadata"
+            for path in sorted(metadata.glob("*.json")):
+                external.append(TableMeta.from_json(path, external=True))
+            derive = dependency.directory / "derive"
+            for path in sorted(derive.glob("**/*.sql")):
+                external.append(ScriptMeta.from_sql(
+                    path, self.directory, self.dialect, external=True))
         return external
 
     @cached_property

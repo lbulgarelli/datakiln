@@ -34,12 +34,7 @@ class TestBuild:
     """
     database = DatabaseMeta(DIRECTORY, "__test")
 
-    dependencies = []
-    dependencies_dirs = DIRECTORY.rglob("dependencies/data-*")
-    for dependency in sorted(dependencies_dirs, reverse=True):
-        if str(dependency.parents[-2]) == ".git":
-            continue
-        dependencies.append(DatabaseMeta(dependency, "__test"))
+    dependencies = database.dependencies
 
     def test_database(self):
         """Test loading table json"""
